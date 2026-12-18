@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification
+  namespace: guichet
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: notification } }
+  template:
+    metadata:
+      labels: { app: notification }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      nodeSelector: { kubernetes.io/hostname: k8s-worker1 }
+      imagePullSecrets: [{ name: ghcr-secret }]
+      containers:
+        - name: notification
+          image: ghcr.io/GHCR_USER/notification:latest
+          ports: [{ containerPort: 8000 }]
+          env:
+            - { name: DB_HOST, value: postgres }
+            - { name: DB_PORT, value: "5432" }
+            - { name: DB_NAME, value: notification }
+            - { name: DB_USER, value: guichet }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: guichet-db, key: DB_PASSWORD } } }
+            - { name: KAFKA_BROKERS, value: "kafka:19092" }
+            - { name: SMTP_HOST, value: mailpit }
+            - { name: SMTP_PORT, value: "1025" }
+          readinessProbe:
+            httpGet: { path: /health, port: 8000 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: { cpu: 100m, memory: 80Mi }
+            limits: { memory: 200Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: notification, namespace: guichet }
+spec:
+  selector: { app: notification }
+  ports:
+    - port: 8000
+      targetPort: 8000

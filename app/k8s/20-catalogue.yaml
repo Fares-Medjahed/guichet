@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalogue
+  namespace: guichet
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: catalogue } }
+  template:
+    metadata:
+      labels: { app: catalogue }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      nodeSelector: { kubernetes.io/hostname: k8s-worker1 }
+      imagePullSecrets: [{ name: ghcr-secret }]
+      containers:
+        - name: catalogue
+          image: ghcr.io/GHCR_USER/catalogue:latest
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: DB_HOST, value: postgres }
+            - { name: DB_PORT, value: "5432" }
+            - { name: DB_NAME, value: catalogue }
+            - { name: DB_USER, value: guichet }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: guichet-db, key: DB_PASSWORD } } }
+            - { name: KAFKA_BROKERS, value: "kafka:19092" }
+            - { name: SERVER_PORT, value: "8080" }
+          readinessProbe:
+            httpGet: { path: /actuator/health, port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 640Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: catalogue, namespace: guichet }
+spec:
+  type: NodePort
+  selector: { app: catalogue }
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 30081

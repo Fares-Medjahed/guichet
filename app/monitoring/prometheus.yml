@@ -1,0 +1,23 @@
+# Prometheus (docker compose) : interroge chaque service toutes les 15 s.
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: spring
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - { targets: ['catalogue:8080'],   labels: { app: catalogue } }
+      - { targets: ['reservation:8080'], labels: { app: reservation } }
+    relabel_configs: [{ target_label: job, replacement: guichet-services }]
+  - job_name: autres
+    metrics_path: /metrics
+    static_configs:
+      - { targets: ['paiement:3000'],     labels: { app: paiement } }
+      - { targets: ['notification:8000'], labels: { app: notification } }
+      - { targets: ['front:3000'],        labels: { app: front } }
+    relabel_configs: [{ target_label: job, replacement: guichet-services }]
+  - job_name: serveurs
+    static_configs:
+      - { targets: ['node-exporter:9100'], labels: { node: worker1 } }
+  - job_name: conteneurs
+    static_configs:
+      - targets: ['cadvisor:8080']

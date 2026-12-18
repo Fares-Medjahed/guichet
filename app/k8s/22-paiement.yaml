@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paiement
+  namespace: guichet
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: paiement } }
+  template:
+    metadata:
+      labels: { app: paiement }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/path: "/metrics"
+    spec:
+      nodeSelector: { kubernetes.io/hostname: k8s-worker1 }
+      imagePullSecrets: [{ name: ghcr-secret }]
+      containers:
+        - name: paiement
+          image: ghcr.io/GHCR_USER/paiement:latest
+          ports: [{ containerPort: 3000 }]
+          env:
+            - { name: DB_HOST, value: postgres }
+            - { name: DB_PORT, value: "5432" }
+            - { name: DB_NAME, value: paiement }
+            - { name: DB_USER, value: guichet }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: guichet-db, key: DB_PASSWORD } } }
+            - { name: KAFKA_BROKERS, value: "kafka:19092" }
+            - { name: STRIPE_SECRET_KEY, valueFrom: { secretKeyRef: { name: guichet-stripe, key: STRIPE_SECRET_KEY } } }
+            - { name: STRIPE_WEBHOOK_SECRET, valueFrom: { secretKeyRef: { name: guichet-stripe, key: STRIPE_WEBHOOK_SECRET } } }
+          readinessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: { cpu: 100m, memory: 96Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: paiement, namespace: guichet }
+spec:
+  selector: { app: paiement }
+  ports:
+    - port: 3000
+      targetPort: 3000

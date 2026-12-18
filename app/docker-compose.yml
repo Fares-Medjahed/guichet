@@ -1,0 +1,149 @@
+name: guichet
+x-db: &db
+  DB_HOST: postgres
+  DB_USER: guichet
+  DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD manquant, voir .env.example}
+  KAFKA_BROKERS: kafka:19092
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: guichet
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U guichet -d notification"]
+      interval: 5s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:19092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 12s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit
+    ports: ["8025:8025"]
+
+  catalogue:
+    build: ./catalogue
+    environment:
+      <<: *db
+      DB_NAME: catalogue
+      SERVER_PORT: 8080
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+  reservation:
+    build: ./reservation
+    environment:
+      <<: *db
+      DB_NAME: reservation
+      SERVER_PORT: 8080
+      CATALOGUE_URL: http://catalogue:8080
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    restart: unless-stopped
+
+  paiement:
+    build: ./paiement
+    environment:
+      <<: *db
+      DB_NAME: paiement
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    restart: unless-stopped
+
+  notification:
+    build: ./notification
+    environment:
+      <<: *db
+      DB_NAME: notification
+      SMTP_HOST: mailpit
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    restart: unless-stopped
+
+  front:
+    build: ./front
+    ports: ["3000:3000"]
+    environment:
+      CATALOGUE_URL: http://catalogue:8080
+      RESERVATION_URL: http://reservation:8080
+      PAIEMENT_URL: http://paiement:3000
+      PROMETHEUS_URL: http://prometheus:9090
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-faresmedjahed250@gmail.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+    depends_on: [catalogue, reservation]
+    restart: unless-stopped
+
+  # ---- Surveillance : Prometheus (métriques), cAdvisor (conteneurs), Grafana (tableaux de bord)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=30d"]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes: ["/:/host:ro,rslave"]
+    ports: ["9100:9100"]
+    mem_limit: 96m
+    restart: unless-stopped
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    command: ["--housekeeping_interval=15s", "--docker_only=true"]
+    mem_limit: 192m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/guichet-services.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3001:3000"]
+    mem_limit: 256m
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+volumes:
+  pgdata:

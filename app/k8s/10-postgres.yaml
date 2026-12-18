@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: guichet
+data:
+  init.sql: |
+    CREATE DATABASE catalogue;
+    CREATE DATABASE reservation;
+    CREATE DATABASE paiement;
+    CREATE DATABASE notification;
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: guichet
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      nodeSelector: { kubernetes.io/hostname: k8s-worker2 }
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          args: ["-c", "max_connections=120"]
+          env:
+            - name: POSTGRES_USER
+              value: guichet
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: guichet-db, key: DB_PASSWORD } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports: [{ containerPort: 5432 }]
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+          readinessProbe:
+            exec: { command: ["pg_isready","-U","guichet","-d","notification"] }
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 160Mi }
+            limits: { memory: 400Mi }
+      volumes:
+        - name: data
+          hostPath: { path: /var/lib/guichet-postgres, type: DirectoryOrCreate }
+        - name: init
+          configMap: { name: postgres-init }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: guichet }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432, targetPort: 5432 }]

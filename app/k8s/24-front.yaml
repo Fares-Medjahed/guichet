@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: front
+  namespace: guichet
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: front } }
+  template:
+    metadata:
+      labels: { app: front }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/path: "/metrics"
+    spec:
+      nodeSelector: { kubernetes.io/hostname: k8s-worker1 }
+      imagePullSecrets: [{ name: ghcr-secret }]
+      containers:
+        - name: front
+          image: ghcr.io/GHCR_USER/front:latest
+          ports: [{ containerPort: 3000 }]
+          env:
+            - { name: CATALOGUE_URL, value: "http://catalogue:8080" }
+            - { name: RESERVATION_URL, value: "http://reservation:8080" }
+            - { name: PAIEMENT_URL, value: "http://paiement:3000" }
+            - { name: PROMETHEUS_URL, value: "http://prometheus:9090" }
+            - { name: ADMIN_EMAIL, value: "faresmedjahed250@gmail.com" }
+          readinessProbe:
+            httpGet: { path: /, port: 3000 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: { cpu: 100m, memory: 96Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: front, namespace: guichet }
+spec:
+  type: NodePort
+  selector: { app: front }
+  ports:
+    - port: 3000
+      targetPort: 3000
+      nodePort: 30080

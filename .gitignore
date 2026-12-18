@@ -1,0 +1,11 @@
+.vagrant/
+.vagrant.d/
+.vbox/
+.tmp/
+*.log
+*.tar
+node_modules/
+.next/
+target/
+.env
+__pycache__/

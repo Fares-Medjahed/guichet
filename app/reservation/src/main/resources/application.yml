@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: reservation
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:reservation}
+    username: ${DB_USER:guichet}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      initialization-fail-timeout: 60000
+  flyway:
+    connect-retries: 30
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:9092}
+    consumer:
+      group-id: reservation
+      auto-offset-reset: earliest
+    listener:
+      missing-topics-fatal: false
+guichet:
+  catalogue-url: ${CATALOGUE_URL:http://localhost:8081}
+  hold-minutes: ${HOLD_MINUTES:15}
+management:
+  endpoints.web.exposure.include: health,prometheus
+  metrics.distribution.percentiles-histogram.http.server.requests: true
+  endpoint.health.probes.enabled: true
+  metrics.tags.application: reservation

@@ -1,0 +1,15 @@
+Guichet avec VMware Workstation Pro
+
+A installer une fois :
+1. VMware Workstation Pro
+2. Vagrant : winget install Hashicorp.Vagrant
+3. Vagrant VMware Utility : https://developer.hashicorp.com/vagrant/install/vmware
+4. Le plugin : vagrant plugin install vagrant-vmware-desktop
+
+Ensuite :
+1. Double-clic sur 2-CREER-LES-VM-VMWARE.bat  (les 3 VM + le cluster Kubernetes)
+2. Double-clic sur 5-TESTER-APPLI-VMWARE.bat   (build + test de l'application)
+3. Ouvrir http://192.168.56.11:3000 (site) et http://192.168.56.11:8025 (mails)
+
+Ne pas utiliser ce dossier en meme temps avec VirtualBox et VMware : partir d'une copie propre,
+sans les dossiers .vagrant, .vagrant.d, .vbox et .tmp.
